@@ -18,6 +18,7 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use UnitEnum;
 
 /**
@@ -78,23 +79,46 @@ class GamesPage extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->records(fn (): Collection => $this->fetchGames())
+            ->records(fn (?string $search): Collection => static::matching($this->fetchGames(), $search))
             ->columns([
                 TextColumn::make('name')->weight('bold')->description(fn (array $record): string => $record['code']),
                 TextColumn::make('status')->badge()
                     ->color(fn (?string $state): string => static::statusColor($state))
                     ->formatStateUsing(fn (?string $state): string => self::STATUSES[$state] ?? ucfirst((string) $state)),
                 TextColumn::make('products')
-                    ->state(fn (array $record): string => collect($record['products'] ?? [])->pluck('name')->implode(', '))
-                    ->wrap()
+                    ->state(fn (array $record): array => collect($record['products'] ?? [])->pluck('name')->filter()->values()->all())
+                    ->listWithLineBreaks()
+                    ->limitList(3)
+                    ->expandableLimitedList()
                     ->placeholder('—'),
                 TextColumn::make('launch_url')->label('Launch URL')->limit(40)->copyable()->placeholder('—'),
                 TextColumn::make('sort_order')->label('Order')->alignEnd(),
             ])
+            ->searchable()
+            ->searchPlaceholder('Search game, URL or product')
             ->recordActions([$this->editGameAction(), $this->statusHistoryAction('game')])
             ->paginated(false)
             ->emptyStateHeading(fn (): string => $this->apiError ? 'Games unavailable' : 'No games')
             ->emptyStateDescription(fn (): ?string => $this->apiError ? 'KadiApi could not be reached. Refresh the page to try again.' : null);
+    }
+
+    /**
+     * Games whose name, code or launch URL, or one of whose products' name or code, contains the search (any case).
+     *
+     * @param  Collection<string, array<string, mixed>>  $games
+     * @return Collection<string, array<string, mixed>>
+     */
+    public static function matching(Collection $games, ?string $search): Collection
+    {
+        $search = Str::lower(trim((string) $search));
+
+        if ($search === '') {
+            return $games;
+        }
+
+        return $games->filter(fn (array $game): bool => collect([$game['name'] ?? null, $game['code'] ?? null, $game['launch_url'] ?? null])
+            ->merge(collect($game['products'] ?? [])->flatMap(fn ($product): array => is_array($product) ? [$product['name'] ?? null, $product['code'] ?? null] : []))
+            ->contains(fn ($value): bool => is_string($value) && str_contains(Str::lower($value), $search)));
     }
 
     /**
