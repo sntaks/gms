@@ -29,6 +29,24 @@ final class SportsbookFormat
     ];
 
     /**
+     * How staff record a result, per `sb_sports.slug`: the highest score the site accepts
+     * (kadi config sportsbook.sports.*.max_score) and what the score means (docs/sportsbook-sports.md).
+     * Only football has half-time markets.
+     *
+     * @var array<string, array{max: int, hint: string, half_time: bool}>
+     */
+    public const RESULT_RULES = [
+        'football' => ['max' => 99, 'half_time' => true, 'hint' => 'Full-time score after 90 minutes. Add the half-time score to settle half-time/full-time bets.'],
+        'basketball' => ['max' => 300, 'half_time' => false, 'hint' => 'Final score including overtime.'],
+        'ice-hockey' => ['max' => 30, 'half_time' => false, 'hint' => 'Final score including overtime. A level score voids the Winner.'],
+        'tennis' => ['max' => 3, 'half_time' => false, 'hint' => 'Sets won by each player, e.g. 2-1.'],
+        'cricket' => ['max' => 1, 'half_time' => false, 'hint' => 'Winner 1-0 or 0-1. A Test draw or a tie 0-0. No result or abandoned: void the match.'],
+        'rugby' => ['max' => 150, 'half_time' => false, 'hint' => 'Real points. A level rugby league score voids the Winner.'],
+        'boxing' => ['max' => 1, 'half_time' => false, 'hint' => 'Winner 1-0 or 0-1, a draw 0-0. No contest: void the match.'],
+        'mma' => ['max' => 1, 'half_time' => false, 'hint' => 'Winner 1-0 or 0-1, a draw 0-0 (it voids both fighters). No contest: void the match.'],
+    ];
+
+    /**
      * `sb_bets.reject_reason` values from the site's in-play re-check (AcceptInPlayBet).
      * Anything else is the Kadi API's refusal code (e.g. `insufficient_funds`), shown humanised.
      *
