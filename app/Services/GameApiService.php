@@ -1895,7 +1895,7 @@ class GameApiService
     }
 
     /**
-     * Endpoint: PUT /api/v1/games/{code} (name, launch_url, status, sort_order)
+     * Endpoint: PUT /api/v1/games/{code} (name, launch_url, sort_order; status only with reason and admin_user)
      *
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
@@ -1916,8 +1916,8 @@ class GameApiService
     }
 
     /**
-     * Endpoint: PUT /api/v1/products/{code} (name, status, min_stake, max_stake, max_payout — null
-     * removes a limit — and winnings_tax_rate 0–1)
+     * Endpoint: PUT /api/v1/products/{code} (name, min_stake, max_stake, max_payout — null
+     * removes a limit — and winnings_tax_rate 0–1; status only with reason and admin_user)
      *
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
@@ -1925,6 +1925,28 @@ class GameApiService
     public function updateProduct(string $code, array $payload): array
     {
         return $this->makeRequest('PUT', '/products/'.rawurlencode($code), $payload)['data'] ?? [];
+    }
+
+    /**
+     * A game's status changes, newest first.
+     * Endpoint: GET /api/v1/games/{code}/status-changes
+     *
+     * @return array{items?: list<array<string, mixed>>, pagination?: array<string, int>}
+     */
+    public function listGameStatusChanges(string $code): array
+    {
+        return $this->makeRequest('GET', '/games/'.rawurlencode($code).'/status-changes')['data'] ?? [];
+    }
+
+    /**
+     * A product's status changes, newest first.
+     * Endpoint: GET /api/v1/products/{code}/status-changes
+     *
+     * @return array{items?: list<array<string, mixed>>, pagination?: array<string, int>}
+     */
+    public function listProductStatusChanges(string $code): array
+    {
+        return $this->makeRequest('GET', '/products/'.rawurlencode($code).'/status-changes')['data'] ?? [];
     }
 
     /**

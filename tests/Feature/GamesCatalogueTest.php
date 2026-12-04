@@ -49,8 +49,8 @@ function wagerDetail(array $wager = []): array
     ]];
 }
 
-it('shows the catalogue to finance and managers and edits a game as admin', function (): void {
-    signInWithRole('admin');
+it('suspends a game with the reason and the staff member', function (): void {
+    $admin = signInWithRole('admin', ['name' => 'Amina Admin']);
     Http::fake([
         GAME_API.'/games/slots' => Http::response(['success' => true, 'data' => ['code' => 'slots']]),
         GAME_API.'/games*' => Http::response(gamesCatalogue()),
@@ -58,11 +58,58 @@ it('shows the catalogue to finance and managers and edits a game as admin', func
 
     Livewire::test(GamesPage::class)
         ->assertSee('Fruit Party')
-        ->callAction(TestAction::make('editGame')->table('slots'), data: ['name' => 'Slots', 'launch_url' => 'https://slots.kadi.test', 'status' => 'suspended', 'sort_order' => 2])
+        ->callAction(TestAction::make('editGame')->table('slots'), data: ['status' => 'suspended', 'status_reason' => 'Provider outage'])
         ->assertHasNoActionErrors()
         ->assertNotified('Slots saved');
 
-    Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT' && $request['status'] === 'suspended');
+    Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT'
+        && $request['status'] === 'suspended'
+        && $request['reason'] === 'Provider outage'
+        && $request['admin_user'] === "Amina Admin (GMS #{$admin->id})");
+});
+
+it('asks for a reason before changing a status and sends nothing without one', function (): void {
+    signInWithRole('admin');
+    Http::fake([GAME_API.'/games*' => Http::response(gamesCatalogue())]);
+
+    Livewire::test(GamesPage::class)
+        ->callAction(TestAction::make('editGame')->table('slots'), data: ['status' => 'retired', 'status_reason' => ''])
+        ->assertHasActionErrors(['status_reason' => 'required']);
+
+    Http::assertNotSent(fn (Request $request): bool => $request->method() === 'PUT');
+});
+
+it('saves other game fields without a status or reason when the status is unchanged', function (): void {
+    signInWithRole('admin');
+    Http::fake([
+        GAME_API.'/games/slots' => Http::response(['success' => true, 'data' => ['code' => 'slots']]),
+        GAME_API.'/games*' => Http::response(gamesCatalogue()),
+    ]);
+
+    Livewire::test(GamesPage::class)
+        ->callAction(TestAction::make('editGame')->table('slots'), data: ['sort_order' => 5])
+        ->assertHasNoActionErrors()
+        ->assertNotified('Slots saved');
+
+    Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT'
+        && $request['sort_order'] === 5
+        && ! array_key_exists('status', $request->data())
+        && ! array_key_exists('reason', $request->data()));
+});
+
+it('shows a product\'s status history from the Kadi API', function (): void {
+    signInWithRole('manager');
+    Http::fake([
+        GAME_API.'/products/slots_fruit/status-changes' => Http::response(['success' => true, 'data' => ['items' => [
+            ['from_status' => 'active', 'to_status' => 'suspended', 'reason' => 'Provider outage', 'admin_user' => 'Amina Admin (GMS #3)', 'actor' => null, 'created_at' => '2026-12-01T10:00:00+03:00'],
+        ], 'pagination' => ['page' => 1, 'per_page' => 50, 'total' => 1, 'last_page' => 1]]]),
+        GAME_API.'/products*' => Http::response(['data' => gamesCatalogue()['data'][0]['products']]),
+        GAME_API.'/games*' => Http::response(gamesCatalogue()),
+    ]);
+
+    Livewire::test(GameProductsPage::class)
+        ->mountAction(TestAction::make('statusHistory')->table('slots_fruit'))
+        ->assertMountedActionModalSee('Active → Suspended · Amina Admin (GMS #3): Provider outage');
 });
 
 it('keeps managers to viewing the catalogue', function (): void {
@@ -90,7 +137,8 @@ it('removes a product limit when it is left empty and sends the tax rate as a fr
     Http::assertSent(fn (Request $request): bool => $request->method() === 'PUT'
         && array_key_exists('max_stake', $request->data()) && $request['max_stake'] === null
         && $request['winnings_tax_rate'] === 0.125
-        && $request['min_stake'] === 10.0);
+        && $request['min_stake'] === 10.0
+        && ! array_key_exists('status', $request->data()));
 });
 
 it('shows an issued game key once, never logs it and never retries', function (): void {
