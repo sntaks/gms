@@ -3,12 +3,12 @@
 namespace App\Filament\Pages;
 
 use App\Concerns\HandlesOneShotApiWrites;
+use App\Concerns\ManagesCatalogStatus;
 use App\Exceptions\GameApiException;
 use App\Services\GameApiService;
 use App\Support\Format;
 use BackedEnum;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -31,6 +31,7 @@ class GameProductsPage extends Page implements HasTable
 {
     use HandlesOneShotApiWrites;
     use InteractsWithTable;
+    use ManagesCatalogStatus;
 
     /**
      * api Product::STATUSES.
@@ -83,7 +84,7 @@ class GameProductsPage extends Page implements HasTable
             ->filters([
                 SelectFilter::make('game')->options(fn (): array => static::gameOptions()),
             ])
-            ->recordActions([$this->editProductAction()])
+            ->recordActions([$this->editProductAction(), $this->statusHistoryAction('product')])
             ->paginated(false)
             ->emptyStateHeading(fn (): string => $this->apiError ? 'Products unavailable' : 'No products');
     }
@@ -132,7 +133,6 @@ class GameProductsPage extends Page implements HasTable
 
         return [
             'name' => trim((string) $data['name']),
-            'status' => $data['status'],
             'min_stake' => $limit('min_stake'),
             'max_stake' => $limit('max_stake'),
             'max_payout' => $limit('max_payout'),
@@ -152,6 +152,7 @@ class GameProductsPage extends Page implements HasTable
             ->fillForm(fn (array $record): array => [
                 'name' => $record['name'] ?? null,
                 'status' => $record['status'] ?? null,
+                'current_status' => $record['status'] ?? null,
                 'min_stake' => $record['min_stake'] ?? null,
                 'max_stake' => $record['max_stake'] ?? null,
                 'max_payout' => $record['max_payout'] ?? null,
@@ -159,18 +160,18 @@ class GameProductsPage extends Page implements HasTable
             ])
             ->schema([
                 TextInput::make('name')->required()->maxLength(255),
-                Select::make('status')->options(self::STATUSES)->required(),
                 TextInput::make('min_stake')->label('Min stake (KES)')->numeric()->gt(0),
                 TextInput::make('max_stake')->label('Max stake (KES)')->numeric()->gt(0),
                 TextInput::make('max_payout')->label('Max payout (KES)')->numeric()->gt(0),
                 TextInput::make('winnings_tax_percent')->label('Winnings tax (%)')->numeric()->minValue(0)->maxValue(100)->step(0.01)->required(),
+                ...static::statusFields(self::STATUSES),
             ])
             ->action(function (array $record, array $data, Action $action): void {
                 abort_unless(GamesPage::canManageGames(), 403);
 
-                $payload = static::productPayload($data);
+                $payload = static::withStatusChange(static::productPayload($data), $record, $data);
                 $result = $this->sendOneShotWrite($action, fn (): array => app(GameApiService::class)->updateProduct($record['code'], $payload), 'Product', 0, 'update:'.$record['code'], $payload, 'Could not save the product', [
-                    'name' => 'name', 'status' => 'status', 'min_stake' => 'min_stake', 'max_stake' => 'max_stake', 'max_payout' => 'max_payout', 'winnings_tax_rate' => 'winnings_tax_percent',
+                    'name' => 'name', 'status' => 'status', 'min_stake' => 'min_stake', 'max_stake' => 'max_stake', 'max_payout' => 'max_payout', 'winnings_tax_rate' => 'winnings_tax_percent', 'reason' => 'status_reason',
                 ]);
 
                 if ($result !== null) {

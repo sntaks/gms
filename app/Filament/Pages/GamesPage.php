@@ -3,11 +3,11 @@
 namespace App\Filament\Pages;
 
 use App\Concerns\HandlesOneShotApiWrites;
+use App\Concerns\ManagesCatalogStatus;
 use App\Exceptions\GameApiException;
 use App\Services\GameApiService;
 use BackedEnum;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -23,12 +23,13 @@ use UnitEnum;
 /**
  * The Kadi API's games catalogue (`GET /games?status=all`): each game, its
  * launch URL, status and order, and its products. Admins (`games.manage`) edit
- * a game. Viewing needs `games.view`.
+ * a game; a status change needs a reason. Viewing needs `games.view`.
  */
 class GamesPage extends Page implements HasTable
 {
     use HandlesOneShotApiWrites;
     use InteractsWithTable;
+    use ManagesCatalogStatus;
 
     /**
      * api Game::STATUSES.
@@ -90,7 +91,7 @@ class GamesPage extends Page implements HasTable
                 TextColumn::make('launch_url')->label('Launch URL')->limit(40)->copyable()->placeholder('—'),
                 TextColumn::make('sort_order')->label('Order')->alignEnd(),
             ])
-            ->recordActions([$this->editGameAction()])
+            ->recordActions([$this->editGameAction(), $this->statusHistoryAction('game')])
             ->paginated(false)
             ->emptyStateHeading(fn (): string => $this->apiError ? 'Games unavailable' : 'No games')
             ->emptyStateDescription(fn (): ?string => $this->apiError ? 'KadiApi could not be reached. Refresh the page to try again.' : null);
@@ -129,24 +130,26 @@ class GamesPage extends Page implements HasTable
                 'name' => $record['name'] ?? null,
                 'launch_url' => $record['launch_url'] ?? null,
                 'status' => $record['status'] ?? null,
+                'current_status' => $record['status'] ?? null,
                 'sort_order' => $record['sort_order'] ?? 0,
             ])
             ->schema([
                 TextInput::make('name')->required()->maxLength(255),
                 TextInput::make('launch_url')->label('Launch URL')->url()->required()->maxLength(255),
-                Select::make('status')->options(self::STATUSES)->required(),
                 TextInput::make('sort_order')->label('Order')->integer()->minValue(0)->required(),
+                ...static::statusFields(self::STATUSES),
             ])
             ->action(function (array $record, array $data, Action $action): void {
                 abort_unless(static::canManageGames(), 403);
 
-                $payload = [
+                $payload = static::withStatusChange([
                     'name' => trim((string) $data['name']),
                     'launch_url' => trim((string) $data['launch_url']),
-                    'status' => $data['status'],
                     'sort_order' => (int) $data['sort_order'],
-                ];
-                $result = $this->sendOneShotWrite($action, fn (): array => app(GameApiService::class)->updateGame($record['code'], $payload), 'Game', 0, 'update:'.$record['code'], $payload, 'Could not save the game', array_combine(array_keys($payload), array_keys($payload)));
+                ], $record, $data);
+                $result = $this->sendOneShotWrite($action, fn (): array => app(GameApiService::class)->updateGame($record['code'], $payload), 'Game', 0, 'update:'.$record['code'], $payload, 'Could not save the game', [
+                    'name' => 'name', 'launch_url' => 'launch_url', 'sort_order' => 'sort_order', 'status' => 'status', 'reason' => 'status_reason',
+                ]);
 
                 if ($result !== null) {
                     Notification::make()->title($payload['name'].' saved')->success()->send();
