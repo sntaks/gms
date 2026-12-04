@@ -20,6 +20,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use UnitEnum;
 
 /**
@@ -68,7 +69,9 @@ class GameProductsPage extends Page implements HasTable
     public function table(Table $table): Table
     {
         return $table
-            ->records(fn (): Collection => $this->fetchProducts())
+            ->records(fn (?string $search): Collection => $this->fetchProducts()
+                ->when(filled(trim((string) $search)), fn (Collection $products): Collection => $products
+                    ->filter(fn (array $product): bool => str_contains(Str::lower((string) ($product['name'] ?? '')), Str::lower(trim((string) $search))))))
             ->columns([
                 TextColumn::make('name')->weight('bold')->description(fn (array $record): string => $record['code']),
                 TextColumn::make('game'),
@@ -84,6 +87,8 @@ class GameProductsPage extends Page implements HasTable
             ->filters([
                 SelectFilter::make('game')->options(fn (): array => static::gameOptions()),
             ])
+            ->searchable()
+            ->searchPlaceholder('Search product name')
             ->recordActions([$this->editProductAction(), $this->statusHistoryAction('product')])
             ->paginated(false)
             ->emptyStateHeading(fn (): string => $this->apiError ? 'Products unavailable' : 'No products');

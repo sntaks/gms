@@ -112,6 +112,37 @@ it('shows a product\'s status history from the Kadi API', function (): void {
         ->assertMountedActionModalSee('Active → Suspended · Amina Admin (GMS #3): Provider outage');
 });
 
+it('searches games by name, launch URL or product', function (string $search, array $shown, array $hidden): void {
+    signInWithRole('manager');
+    $catalogue = gamesCatalogue();
+    $catalogue['data'][] = ['code' => 'jet', 'name' => 'Jet Man', 'launch_url' => 'https://jet.kadi.test/launch', 'status' => 'active', 'sort_order' => 3,
+        'products' => [['code' => 'jet_classic', 'game' => 'jet', 'name' => 'Jet Classic', 'status' => 'active']]];
+    Http::fake([GAME_API.'/games*' => Http::response($catalogue)]);
+
+    Livewire::test(GamesPage::class)
+        ->searchTable($search)
+        ->assertCanSeeTableRecords($shown)
+        ->assertCanNotSeeTableRecords($hidden);
+})->with([
+    'game name' => ['jet man', ['jet'], ['slots']],
+    'launch URL' => ['slots.kadi', ['slots'], ['jet']],
+    'product name' => ['FRUIT', ['slots'], ['jet']],
+]);
+
+it('searches products by name', function (): void {
+    signInWithRole('manager');
+    $products = [...gamesCatalogue()['data'][0]['products'], ['code' => 'slots_gold', 'game' => 'slots', 'name' => 'Gold Rush', 'revenue_model' => 'house_banked', 'status' => 'active', 'winnings_tax_rate' => 0.2]];
+    Http::fake([
+        GAME_API.'/products*' => Http::response(['data' => $products]),
+        GAME_API.'/games*' => Http::response(gamesCatalogue()),
+    ]);
+
+    Livewire::test(GameProductsPage::class)
+        ->searchTable('gold')
+        ->assertCanSeeTableRecords(['slots_gold'])
+        ->assertCanNotSeeTableRecords(['slots_fruit']);
+});
+
 it('keeps managers to viewing the catalogue', function (): void {
     signInWithRole('manager');
     Http::fake([GAME_API.'/games*' => Http::response(gamesCatalogue())]);
