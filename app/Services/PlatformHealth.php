@@ -35,6 +35,11 @@ class PlatformHealth
      */
     public const PENDING_PLACEMENT_MINUTES = 10;
 
+    /**
+     * A Jet loop heartbeat older than this means the loop has stopped (KadiApi jet/admin/health).
+     */
+    public const JET_HEARTBEAT_SECONDS = 30;
+
     public function __construct(
         protected GameApiService $api,
         protected SiteBackofficeClient $site,
@@ -52,6 +57,7 @@ class PlatformHealth
             $this->check('wager_ops', 'Sportsbook', 'Wager ops needing attention', fn (): array => $this->wagerOps()),
             $this->check('pending_bets', 'Sportsbook', 'Bets still being checked', fn (): array => $this->pendingBets()),
             $this->check('live_feed', 'Sportsbook', 'Live prices', fn (): array => $this->liveFeed()),
+            $this->check('jet_engine', 'Games', 'Jet engine', fn (): array => $this->jetEngine()),
             $this->check('held_withdrawals', 'Money', 'Held withdrawals', fn (): array => $this->heldWithdrawals()),
             $this->check('unmatched_deposits', 'Money', 'Unmatched deposits', fn (): array => $this->unmatchedDeposits()),
             $this->check('payout_expenses', 'Money', 'Payouts the Kadi API books refused', fn (): array => $this->payoutExpenses()),
@@ -114,6 +120,33 @@ class PlatformHealth
             $remaining <= $reserve ? self::WARNING : self::OK,
             'Signed requests accepted',
             number_format($remaining).' Odds API credits left this month (reserve '.number_format($reserve).')',
+        ];
+    }
+
+    /**
+     * The Jet Man game loop and its realtime server. A heartbeat older than 30 s means the loop has stopped.
+     *
+     * @return array{0: string, 1: string, 2: string|null}
+     */
+    protected function jetEngine(): array
+    {
+        $health = $this->api->jetHealth();
+        $loop = is_array($health['loop'] ?? null) ? $health['loop'] : [];
+        $age = isset($loop['heartbeat_age_seconds']) ? (int) $loop['heartbeat_age_seconds'] : null;
+        $alive = ($loop['alive'] ?? false) === true && $age !== null && $age <= self::JET_HEARTBEAT_SECONDS;
+        $reverb = ($health['reverb_reachable'] ?? false) === true;
+        $round = is_array($health['round'] ?? null) ? $health['round'] : null;
+
+        $detail = collect([
+            $round ? 'Round #'.($round['round_number'] ?? '?').' '.($round['status'] ?? '?') : 'No rounds yet',
+            $reverb ? 'realtime server reachable' : 'realtime server (Reverb) unreachable',
+            number_format((int) ($health['outbox_pending'] ?? 0)).' broadcasts waiting',
+        ])->implode(' · ');
+
+        return [
+            $alive && $reverb ? self::OK : self::FAILING,
+            $age === null ? 'Loop has never run' : ($alive ? 'Heartbeat '.$age.' s ago' : 'Loop stopped (heartbeat '.$age.' s ago)'),
+            $detail,
         ];
     }
 

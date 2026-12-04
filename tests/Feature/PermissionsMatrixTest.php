@@ -51,6 +51,9 @@ function syncedPageAccess(): array
         Pages\GameWagersPage::class => $games,
         Pages\GameWagerDetailPage::class => $games,
         Pages\GameKeysPage::class => ['super-admin'],
+        Pages\JetRoundsPage::class => $games,
+        Pages\JetRoundDetailPage::class => $games,
+        Pages\JetSettingsPage::class => $games,
         Pages\HouseBankedReport::class => $financeReports,
         Pages\WinningsTaxReport::class => $financeReports,
         Pages\WinningsTaxChargesReport::class => $financeReports,
@@ -91,6 +94,16 @@ it('keeps the player access page to super-admins and admins', function (string $
     'manager' => ['manager', false],
     'agent' => ['agent', false],
 ]);
+
+it('keeps changing Jet settings and voiding Jet rounds to admins', function (string $role): void {
+    $user = User::factory()->create(['status' => UserStatus::Active->value]);
+    $user->assignRole($role);
+
+    $isAdmin = in_array($role, ['super-admin', 'admin'], true);
+
+    expect($user->hasPermissionTo('jet.settings'))->toBe($isAdmin)
+        ->and($user->hasPermissionTo('jet.void'))->toBe($isAdmin);
+})->with(ROLES);
 
 it('opens no staff page to a user without a role', function (): void {
     $this->actingAs(User::factory()->create(['status' => UserStatus::Active->value]));

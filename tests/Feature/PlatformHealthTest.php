@@ -37,10 +37,26 @@ function fakeHealthySystems(array $overrides = []): void
     // Overrides first, so their pattern wins; `+` also keeps an override over a default with the same key.
     Http::fake($overrides + [
         'https://game-api.test/games*' => Http::response(['data' => [['code' => 'slots', 'name' => 'Slots']]]),
+        'https://game-api.test/jet/admin/health' => Http::response(jetHealth()),
         'https://game-api.test/withdrawals/pending*' => Http::response(['success' => true, 'data' => ['items' => [], 'pagination' => ['total' => 0]]]),
         'https://game-api.test/deposits/unmatched*' => Http::response(['success' => true, 'data' => ['summary' => ['unmatched_count' => 0, 'unmatched_amount' => 0], 'items' => []]]),
         'https://kadi.test/api/v1/backoffice/sports/odds-api/credits' => Http::response(['status' => 'ok', 'data' => ['remaining' => 4000, 'reserve' => 500, 'monthly_cap' => 10000]]),
     ]);
+}
+
+/**
+ * @param  array<string, mixed>  $loop
+ * @return array<string, mixed>
+ */
+function jetHealth(array $loop = [], bool $reverb = true): array
+{
+    return ['success' => true, 'data' => [
+        'healthy' => true,
+        'loop' => ['alive' => true, 'heartbeat_at' => '2026-11-16T11:59:58+00:00', 'heartbeat_age_seconds' => 2, 'lease_held' => true, ...$loop],
+        'round' => ['round_number' => 812, 'status' => 'betting'],
+        'outbox_pending' => 0,
+        'reverb_reachable' => $reverb,
+    ]];
 }
 
 /**
@@ -76,6 +92,19 @@ it('keeps checking everything else when the Kadi API is down', function (): void
         ->and($checks['site_backoffice']['status'])->toBe(PlatformHealth::OK)
         ->and($checks['site_database']['status'])->toBe(PlatformHealth::OK);
 });
+
+it('fails the Jet engine check when the loop heartbeat is stale or Reverb is unreachable', function (array $health, string $value): void {
+    fakeHealthySystems(['https://game-api.test/jet/admin/health' => Http::response($health)]);
+
+    $jet = healthByKey()['jet_engine'];
+
+    expect($jet['status'])->toBe(PlatformHealth::FAILING)
+        ->and($jet['value'])->toBe($value);
+})->with([
+    'stale heartbeat' => [jetHealth(['alive' => false, 'heartbeat_age_seconds' => 45]), 'Loop stopped (heartbeat 45 s ago)'],
+    'never ran' => [jetHealth(['alive' => false, 'heartbeat_at' => null, 'heartbeat_age_seconds' => null]), 'Loop has never run'],
+    'reverb down' => [jetHealth(reverb: false), 'Heartbeat 2 s ago'],
+]);
 
 it('fails the back office check when GMS has no signing secret', function (): void {
     fakeHealthySystems();
