@@ -114,6 +114,11 @@ class RoleSeeder extends Seeder
             'wagers.void',
             'api-keys.manage',
 
+            // Jet Man (Kadi API)
+            'jet.view',
+            'jet.settings',
+            'jet.void',
+
             // Compliance (Kadi API)
             'withdrawal-approvals.view',
             'withdrawal-approvals.decide',
@@ -150,6 +155,7 @@ class RoleSeeder extends Seeder
             'sportsbook.view',
             'predict.view',
             'games.view',
+            'jet.view',
             'withdrawal-approvals.view',
             'rg.view',
             'health.view',
@@ -184,6 +190,7 @@ class RoleSeeder extends Seeder
             'sportsbook.view', 'sportsbook.settle', 'sportsbook.jackpots',
             'predict.view', 'predict.settle',
             'games.view', 'wagers.void',
+            'jet.view',
             'withdrawal-approvals.view', 'withdrawal-approvals.decide', 'rg.view', 'rg.manage', 'accounts.status',
             'health.view',
         ];

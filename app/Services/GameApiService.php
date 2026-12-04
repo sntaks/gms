@@ -1950,6 +1950,77 @@ class GameApiService
     }
 
     /**
+     * Jet engine settings: the editable ones and the read-only house edge and flight curve.
+     * Endpoint: GET /api/v1/jet/admin/settings
+     *
+     * @return array<string, mixed>
+     */
+    public function jetSettings(): array
+    {
+        return $this->makeRequest('GET', '/jet/admin/settings')['data'] ?? [];
+    }
+
+    /**
+     * Applies from the next round. No idempotency record: send once (HandlesOneShotApiWrites).
+     * Endpoint: PUT /api/v1/jet/admin/settings (betting_window_seconds 5–120, post_round_pause_seconds 3–60,
+     * max_multiplier 2–10000; reason, admin_user)
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    public function updateJetSettings(array $payload): array
+    {
+        return $this->makeRequest('PUT', '/jet/admin/settings', $payload)['data'] ?? [];
+    }
+
+    /**
+     * Rounds, newest first, 50 a page, with bet count, stakes and payouts.
+     * Endpoint: GET /api/v1/jet/admin/rounds (page, status)
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array{items?: list<array<string, mixed>>, pagination?: array<string, int>}
+     */
+    public function jetRounds(array $filters = []): array
+    {
+        return $this->makeRequest('GET', '/jet/admin/rounds', query: $this->withoutBlankFilters($filters))['data'] ?? [];
+    }
+
+    /**
+     * One round with its totals, bets and (once settled) the provably-fair proof.
+     * Endpoint: GET /api/v1/jet/admin/rounds/{number}
+     *
+     * @return array{round?: array<string, mixed>, totals?: array<string, mixed>, bets?: list<array<string, mixed>>}
+     */
+    public function jetRound(int $number): array
+    {
+        return $this->makeRequest('GET', "/jet/admin/rounds/{$number}")['data'] ?? [];
+    }
+
+    /**
+     * Void a round that has not crashed: open bets are refunded (409 round_settling, round_finished).
+     * No idempotency record: send once (HandlesOneShotApiWrites).
+     * Endpoint: POST /api/v1/jet/admin/rounds/{number}/void (reason, admin_user)
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed> The round.
+     */
+    public function voidJetRound(int $number, array $payload): array
+    {
+        return $this->makeRequest('POST', "/jet/admin/rounds/{$number}/void", $payload)['data'] ?? [];
+    }
+
+    /**
+     * The Jet engine: loop heartbeat, lease, current round, outbox backlog and Reverb.
+     * Endpoint: GET /api/v1/jet/admin/health
+     *
+     * @return array<string, mixed>
+     */
+    public function jetHealth(): array
+    {
+        return $this->makeRequest('GET', '/jet/admin/health')['data'] ?? [];
+    }
+
+    /**
      * API keys (never the key itself).
      * Endpoint: GET /api/v1/api-keys
      *
