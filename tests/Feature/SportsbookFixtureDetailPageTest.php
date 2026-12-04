@@ -2,10 +2,12 @@
 
 use App\Filament\Pages\SportsbookFixtureDetailPage;
 use App\Models\AuditLog;
+use App\Models\Site\SbCompetition;
 use App\Models\Site\SbFixture;
 use App\Models\Site\SbFixtureResult;
 use App\Models\Site\SbMarket;
 use App\Models\Site\SbSelection;
+use App\Models\Site\SbSport;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -32,7 +34,7 @@ beforeEach(function (): void {
  */
 function arsenalChelsea(string $marketStatus = 'open'): array
 {
-    $fixture = SbFixture::factory()->create(['home_team' => 'Arsenal', 'away_team' => 'Chelsea', 'kicks_off_at' => now()->subMinutes(30)]);
+    $fixture = SbFixture::factory()->create(['competition_id' => sportCompetition('football')->id, 'home_team' => 'Arsenal', 'away_team' => 'Chelsea', 'kicks_off_at' => now()->subMinutes(30)]);
     $market = SbMarket::factory()->create([
         'fixture_id' => $fixture->id,
         'status' => $marketStatus,
@@ -44,6 +46,11 @@ function arsenalChelsea(string $marketStatus = 'open'): array
     }
 
     return [$fixture, $market];
+}
+
+function sportCompetition(string $slug): SbCompetition
+{
+    return SbCompetition::factory()->create(['sport_id' => SbSport::factory()->create(['slug' => $slug])->id]);
 }
 
 function siteWrites(): AuditLog
@@ -180,9 +187,36 @@ it('warns that a second result corrects the first and audits it as a correction'
     expect(siteWrites()->event)->toBe('result_correction');
 });
 
+it('refuses a score above the sport\'s maximum before calling the site', function (string $slug, int $score): void {
+    signInWithRole('finance');
+    $fixture = SbFixture::factory()->create(['competition_id' => sportCompetition($slug)->id, 'kicks_off_at' => now()->subHours(3)]);
+
+    Livewire::test(SportsbookFixtureDetailPage::class, ['fixture' => $fixture->id])
+        ->callAction('recordResult', data: ['home_score' => $score, 'away_score' => 0])
+        ->assertHasActionErrors(['home_score' => 'max']);
+
+    Http::assertNothingSent();
+})->with([
+    'tennis sets' => ['tennis', 4],
+    'cricket winner' => ['cricket', 2],
+    'football' => ['football', 100],
+]);
+
+it('sends no half-time score for a sport without half-time markets', function (): void {
+    signInWithRole('finance');
+    $fixture = SbFixture::factory()->create(['competition_id' => sportCompetition('tennis')->id, 'kicks_off_at' => now()->subHours(3)]);
+    Http::fake([BACKOFFICE."fixtures/{$fixture->id}/result" => Http::response(['status' => 'ok', 'data' => ['legs_decided' => 1, 'bets_settled' => 1]])]);
+
+    Livewire::test(SportsbookFixtureDetailPage::class, ['fixture' => $fixture->id])
+        ->callAction('recordResult', data: ['home_score' => 2, 'away_score' => 1, 'half_time_home_score' => 1, 'half_time_away_score' => 0])
+        ->assertHasNoActionErrors();
+
+    Http::assertSent(fn (Request $request): bool => $request['home_score'] === 2 && ! array_key_exists('half_time_home_score', $request->data()));
+});
+
 it('puts the site\'s validation message on the score field', function (): void {
     signInWithRole('finance', ['name' => 'Jane Trader']);
-    [$fixture] = arsenalChelsea();
+    $fixture = SbFixture::factory()->create(['competition_id' => sportCompetition('darts')->id, 'kicks_off_at' => now()->subHours(3)]);
     Http::fake([BACKOFFICE."fixtures/{$fixture->id}/result" => Http::response([
         'message' => 'The home score may not be greater than 99.',
         'errors' => ['home_score' => ['The home score may not be greater than 99.']],

@@ -23,6 +23,7 @@ use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\HtmlString;
 use Livewire\Attributes\Url;
 
 /**
@@ -297,6 +298,26 @@ class SportsbookFixtureDetailPage extends Page implements HasTable
             });
     }
 
+    /**
+     * The result rules for this fixture's sport, or null for a sport GMS does not know yet.
+     *
+     * @return array{max: int, hint: string, half_time: bool}|null
+     */
+    public function resultRule(): ?array
+    {
+        $slug = $this->record()->competition?->sport?->slug;
+
+        return $slug === null ? null : (SportsbookFormat::RESULT_RULES[$slug] ?? null);
+    }
+
+    /**
+     * Only football has half-time markets; a sport GMS does not know yet keeps the fields.
+     */
+    public function recordsHalfTime(): bool
+    {
+        return $this->resultRule()['half_time'] ?? true;
+    }
+
     protected function recordResultAction(): Action
     {
         return Action::make('recordResult')
@@ -310,6 +331,7 @@ class SportsbookFixtureDetailPage extends Page implements HasTable
                 ? 'Bets on this match settle as soon as the result is recorded.'
                 : self::CORRECTION_WARNING)
             ->modalSubmitActionLabel(fn (): string => $this->record()->result === null ? 'Record result' : 'Correct result')
+            ->modalContent(fn (): ?HtmlString => filled($hint = $this->resultRule()['hint'] ?? null) ? new HtmlString('<p class="text-sm">'.e($hint).'</p>') : null)
             ->fillForm(fn (): array => static::newSiteRequest(['is_void' => false]))
             ->schema([
                 static::requestIdField(),
@@ -321,12 +343,14 @@ class SportsbookFixtureDetailPage extends Page implements HasTable
                     ->label(fn (): string => $this->record()->home_team)
                     ->integer()
                     ->minValue(0)
+                    ->maxValue(fn (): ?int => $this->resultRule()['max'] ?? null)
                     ->required(fn (Get $get): bool => ! $get('is_void'))
                     ->hidden(fn (Get $get): bool => (bool) $get('is_void')),
                 TextInput::make('away_score')
                     ->label(fn (): string => $this->record()->away_team)
                     ->integer()
                     ->minValue(0)
+                    ->maxValue(fn (): ?int => $this->resultRule()['max'] ?? null)
                     ->required(fn (Get $get): bool => ! $get('is_void'))
                     ->hidden(fn (Get $get): bool => (bool) $get('is_void')),
                 TextInput::make('half_time_home_score')
@@ -334,13 +358,13 @@ class SportsbookFixtureDetailPage extends Page implements HasTable
                     ->integer()
                     ->minValue(0)
                     ->requiredWith('half_time_away_score')
-                    ->hidden(fn (Get $get): bool => (bool) $get('is_void')),
+                    ->hidden(fn (Get $get): bool => (bool) $get('is_void') || ! $this->recordsHalfTime()),
                 TextInput::make('half_time_away_score')
                     ->label(fn (): string => 'Half time: '.$this->record()->away_team)
                     ->integer()
                     ->minValue(0)
                     ->requiredWith('half_time_home_score')
-                    ->hidden(fn (Get $get): bool => (bool) $get('is_void')),
+                    ->hidden(fn (Get $get): bool => (bool) $get('is_void') || ! $this->recordsHalfTime()),
                 Textarea::make('note')
                     ->maxLength(255)
                     ->rows(2),
